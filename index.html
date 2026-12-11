@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signal Identity Analyzer</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#182230;background:#f4f7fb}body{margin:0;padding:24px}.wrap{max-width:1050px;margin:auto}h1{margin:0 0 8px}p{color:#536273;line-height:1.45}.card{background:white;border:1px solid #dce3ec;border-radius:12px;padding:18px;margin:16px 0;box-shadow:0 2px 8px #15243a0a}.inputs{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{font-weight:700;display:block;margin-bottom:7px}input{box-sizing:border-box;width:100%;padding:11px;border:1px solid #b9c5d3;border-radius:7px;font:inherit}button{background:#1459b5;color:white;border:0;border-radius:7px;padding:11px 18px;font-size:15px;font-weight:700;cursor:pointer;margin-top:13px}button:hover{background:#0e468f}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.metric{background:#f3f7fc;padding:12px;border-radius:8px}.metric b{display:block;font-size:12px;color:#536273;margin-bottom:5px}.metric span{font-size:18px;font-weight:700}canvas{width:100%;height:220px;display:block}.charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}.chart h3{font-size:15px;margin:6px 0}.error{color:#b42318;font-weight:700}.note{font-size:13px} @media(max-width:700px){.inputs,.charts{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}body{padding:14px}}
+</style>
+</head>
+<body><main class="wrap">
+<h1>Signal Identity Analyzer</h1>
+<p>Enter two finite discrete-time signals as comma-separated values. The page compares their samples and evaluates their DTFT on a shared frequency grid.</p>
+<section class="card"><div class="inputs">
+<div><label for="x1">Signal 1</label><input id="x1" value="1, 2, 3, 4" aria-label="Signal 1 comma-separated samples"></div>
+<div><label for="x2">Signal 2</label><input id="x2" value="4, 3, 2, 1" aria-label="Signal 2 comma-separated samples"></div>
+</div><button id="analyze">Analyze signals</button><div id="error" class="error" role="alert"></div></section>
+<section class="card"><div class="metrics">
+<div class="metric"><b>Maximum sample difference</b><span id="sampleDiff">—</span></div>
+<div class="metric"><b>Maximum magnitude difference</b><span id="maxDiff">—</span></div>
+<div class="metric"><b>Mean magnitude difference</b><span id="meanDiff">—</span></div>
+</div><p id="conclusion"></p><p class="note">Magnitude equality is checked numerically on 512 equally spaced frequency samples from −π to π. The plotted spectrum is a sampled DTFT; phase is hidden near spectral zeros because it is unreliable there.</p></section>
+<section class="card charts">
+<div class="chart"><h3>Time-domain samples</h3><canvas id="time"></canvas></div>
+<div class="chart"><h3>Magnitude spectra</h3><canvas id="magnitude"></canvas></div>
+<div class="chart"><h3>Phase spectra (radians)</h3><canvas id="phase"></canvas></div>
+<div class="chart"><h3>Phase difference (radians)</h3><canvas id="phaseDiff"></canvas></div>
+</section><p class="note">For finite sequences, reversing the samples preserves DTFT magnitude and changes phase. Other pairs can also share magnitude spectra.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), K=512;
+function parse(id){const s=$(id).value.trim();if(!s)throw Error('Enter at least one sample for each signal.');const a=s.split(/[\s,;]+/).map(Number);if(a.some(v=>!Number.isFinite(v)))throw Error('Use numbers separated by commas or spaces.');return a;}
+function spectrum(x){let m=[],p=[];for(let k=0;k<K;k++){const w=-Math.PI+2*Math.PI*k/K;let re=0,im=0;for(let n=0;n<x.length;n++){re+=x[n]*Math.cos(w*n);im-=x[n]*Math.sin(w*n);}m.push(Math.hypot(re,im));p.push(Math.atan2(im,re));}return {m,p};}
+function plot(id,sets,opt={}){const c=$(id),r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;c.width=Math.max(320,r.width)*d;c.height=220*d;const g=c.getContext('2d');g.scale(d,d);const W=c.width/d,H=220,pad={l:42,r:12,t:12,b:30},pw=W-pad.l-pad.r,ph=H-pad.t-pad.b;g.clearRect(0,0,W,H);g.font='11px Arial';g.strokeStyle='#dce3ec';g.fillStyle='#526173';g.lineWidth=1;
+const values=sets.flatMap(s=>s.y.filter(Number.isFinite));let ymin=opt.stem?Math.min(0,...values):Math.min(...values),ymax=opt.stem?Math.max(0,...values):Math.max(...values);if(!Number.isFinite(ymin)||!Number.isFinite(ymax)){ymin=-1;ymax=1;}if(ymin===ymax){ymin-=1;ymax+=1;}const margin=(ymax-ymin)*.08;ymin-=margin;ymax+=margin;const X=i=>pad.l+i/(Math.max(1,(sets[0].y.length-1)))*pw,Y=v=>pad.t+(ymax-v)/(ymax-ymin)*ph;
+for(let j=0;j<=4;j++){let y=pad.t+j*ph/4;g.beginPath();g.moveTo(pad.l,y);g.lineTo(W-pad.r,y);g.stroke();g.fillText((ymax-j*(ymax-ymin)/4).toPrecision(3),3,y+4);}if(opt.stem){sets.forEach((s,si)=>s.y.forEach((v,i)=>{const x=pad.l+i/(Math.max(1,s.y.length-1))*pw;g.strokeStyle=s.color;g.fillStyle=s.color;g.beginPath();g.moveTo(x,Y(0));g.lineTo(x,Y(v));g.stroke();g.beginPath();g.arc(x,Y(v),3,0,2*Math.PI);g.fill();}));g.fillStyle='#526173';g.fillText('sample index n',W/2-32,H-5);}else{sets.forEach(s=>{g.strokeStyle=s.color;g.lineWidth=1.6;g.beginPath();let started=false;s.y.forEach((v,i)=>{if(!Number.isFinite(v)){started=false;return;}const x=pad.l+i/(s.y.length-1)*pw,y=Y(v);if(!started){g.moveTo(x,y);started=true;}else g.lineTo(x,y);});g.stroke();});g.fillStyle='#526173';g.fillText('frequency ω / π',W/2-38,H-5);}
+let lx=pad.l;sets.forEach(s=>{g.fillStyle=s.color;g.fillRect(lx,H-20,12,3);g.fillStyle='#263446';g.fillText(s.name,lx+16,H-15);lx+=Math.min(125,45+s.name.length*6);});}
+function analyze(){try{$('error').textContent='';const a=parse('x1'),b=parse('x2'),A=spectrum(a),B=spectrum(b);const dif=A.m.map((v,i)=>Math.abs(v-B.m[i])),max=Math.max(...dif),mean=dif.reduce((s,v)=>s+v,0)/K,tol=1e-10*Math.max(1,...A.m,...B.m),sd=Math.max(a.length,b.length,0)?Math.max(...Array.from({length:Math.max(a.length,b.length)},(_,i)=>Math.abs((a[i]||0)-(b[i]||0)))):0,mask=A.m.map((v,i)=>v>1e-10*Math.max(1,...A.m)&&B.m[i]>1e-10*Math.max(1,...B.m)),pd=A.p.map((v,i)=>mask[i]?Math.atan2(Math.sin(B.p[i]-v),Math.cos(B.p[i]-v)):NaN);$('sampleDiff').textContent=sd.toPrecision(5);$('maxDiff').textContent=max.toExponential(3);$('meanDiff').textContent=mean.toExponential(3);$('conclusion').textContent=max<=tol&&sd>0?'These inputs differ, while their sampled DTFT magnitudes match within numerical tolerance.':max<=tol?'The sampled DTFT magnitudes match within numerical tolerance; the input samples are identical.':'The sampled DTFT magnitudes differ beyond numerical tolerance.';const colors=['#1769aa','#d1495b'];plot('time',[{name:'Signal 1',y:a,color:colors[0]},{name:'Signal 2',y:b,color:colors[1]}],{stem:true});plot('magnitude',[{name:'Signal 1',y:A.m,color:colors[0]},{name:'Signal 2',y:B.m,color:colors[1]}]);plot('phase',[{name:'Signal 1',y:A.p,color:colors[0]},{name:'Signal 2',y:B.p,color:colors[1]}]);plot('phaseDiff',[{name:'Signal 2 − Signal 1',y:pd,color:'#603f8b'}]);}catch(e){$('error').textContent=e.message;}}
+$('analyze').addEventListener('click',analyze);window.addEventListener('resize',analyze);analyze();
+</script></body></html>
